@@ -1,0 +1,1746 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#0f766e" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0f172a" media="(prefers-color-scheme: dark)">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="定存寶">
+  <title>定存寶 · 香港定期存款追蹤與試算</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- SheetJS 用於解析 Excel (.xlsx / .xls) 檔案 -->
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['-apple-system', 'BlinkMacSystemFont', '"Segoe UI"', 'Roboto', '"Noto Sans TC"', '"PingFang HK"', '"Microsoft JhengHei"', 'sans-serif'],
+            mono: ['ui-monospace', 'SFMono-Regular', 'Menlo', 'Monaco', 'Consolas', 'monospace'],
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    /* 等寬數字，確保金額、天數、利率直向完美對齊 */
+    .num-mono {
+      font-variant-numeric: tabular-nums;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    /* 平滑底部彈窗動畫 */
+    @keyframes slideUp {
+      from { transform: translateY(100%); opacity: 0.5; }
+      to { transform: translateY(0); opacity: 1; }
+    }
+    @keyframes fadeIn {
+      from { opacity: 0; }
+      to { opacity: 1; }
+    }
+    .animate-slide-up {
+      animation: slideUp 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+    .animate-fade-in {
+      animation: fadeIn 0.2s ease-out forwards;
+    }
+
+    /* 安全區域適配（針對有底部手勢條的 Android/iOS 手機） */
+    .pb-safe {
+      padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 min-h-screen transition-colors duration-200 selection:bg-teal-200 dark:selection:bg-teal-800">
+
+  <!-- 頂部固定標題列 -->
+  <header class="sticky top-0 z-30 bg-white/90 dark:bg-slate-900/90 backdrop-blur-md border-b border-slate-200 dark:border-slate-800">
+    <div class="max-w-lg mx-auto px-4 h-14 flex items-center justify-between">
+      <div class="flex items-center gap-2.5">
+        <div class="w-8 h-8 rounded-xl bg-gradient-to-br from-teal-500 to-emerald-600 flex items-center justify-center shadow-sm text-white font-bold text-sm">
+          存
+        </div>
+        <div>
+          <h1 class="text-base font-bold leading-tight tracking-tight">定存寶</h1>
+          <p class="text-[11px] text-slate-500 dark:text-slate-400 leading-none">香港定期存款追蹤與試算</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-1.5">
+        <!-- 全域匯率設定按鈕 -->
+        <button id="openFxModalBtn" type="button" aria-label="匯率設定" class="px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-semibold flex items-center gap-1 active:scale-95 transition">
+          <svg class="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"/>
+          </svg>
+          匯率
+        </button>
+
+        <!-- 主題切換按鈕 -->
+        <button id="themeToggleBtn" type="button" aria-label="切換深淺色主題" class="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 active:scale-95 transition">
+          <svg id="sunIcon" class="w-4 h-4 hidden" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"/>
+          </svg>
+          <svg id="moonIcon" class="w-4 h-4 hidden" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-lg mx-auto px-4 pt-4 pb-32">
+
+    <!-- ==================== 分頁一：總覽 ==================== -->
+    <div id="pageOverview" class="space-y-4">
+      <!-- 幣種篩選下拉選單 -->
+      <div class="flex items-center justify-between gap-3">
+        <label for="currencyFilterSelect" class="text-xs font-semibold text-slate-600 dark:text-slate-300 shrink-0">顯示幣種</label>
+        <div class="relative flex-1 max-w-[220px]">
+          <select id="currencyFilterSelect" aria-label="依幣種篩選總覽" class="w-full appearance-none bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-800 dark:text-slate-100 rounded-xl pl-3.5 pr-9 py-2.5 shadow-xs focus:outline-none focus:ring-2 focus:ring-teal-500">
+            <option value="ALL">全部 (折合 HKD)</option>
+          </select>
+          <svg class="w-4 h-4 text-slate-400 pointer-events-none absolute right-3 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/>
+          </svg>
+        </div>
+      </div>
+
+      <!-- 7 天內即將到期提醒條 -->
+      <button id="upcomingAlertBtn" type="button" class="hidden w-full text-left px-3.5 py-2.5 rounded-2xl bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-200 border border-amber-200 dark:border-amber-800/60 flex items-center justify-between gap-2 active:scale-[0.99] transition">
+        <div class="flex items-center gap-2 min-w-0">
+          <svg class="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/>
+          </svg>
+          <span id="upcomingAlertText" class="text-xs font-semibold truncate">有定存即將於 7 天內到期</span>
+        </div>
+        <span class="text-[11px] font-bold shrink-0 underline">查看紀錄</span>
+      </button>
+
+      <!-- 2x2 總覽統計卡 -->
+      <div class="grid grid-cols-2 gap-3">
+        <!-- 1. 在途本金總額 -->
+        <div class="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200/80 dark:border-slate-800 shadow-sm">
+          <div class="text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">在途本金總額</div>
+          <div id="statPrincipal" class="num-mono text-lg sm:text-xl font-bold text-slate-900 dark:text-white truncate">0.00</div>
+          <div id="statCountLabel" class="text-[11px] text-slate-400 dark:text-slate-500 mt-1">進行中 0 筆</div>
+        </div>
+
+        <!-- 2. 預計到期本利和 -->
+        <div class="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200/80 dark:border-slate-800 shadow-sm">
+          <div class="text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">預計到期本利和總額</div>
+          <div id="statMaturity" class="num-mono text-lg sm:text-xl font-bold text-teal-700 dark:text-teal-400 truncate">0.00</div>
+          <div id="statCurrencyTag" class="text-[11px] text-teal-600/80 dark:text-teal-400/70 mt-1">HKD (折合)</div>
+        </div>
+
+        <!-- 3. 預計總利息收入 -->
+        <div class="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200/80 dark:border-slate-800 shadow-sm">
+          <div class="text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">預計總利息收入</div>
+          <div id="statInterest" class="num-mono text-lg sm:text-xl font-bold text-emerald-600 dark:text-emerald-400 truncate">+0.00</div>
+          <div class="text-[11px] text-slate-400 dark:text-slate-500 mt-1">未到期累計</div>
+        </div>
+
+        <!-- 4. 平均每日總被動利息 -->
+        <div class="bg-gradient-to-br from-teal-600 to-emerald-600 dark:from-teal-700 dark:to-emerald-800 rounded-2xl p-4 text-white shadow-sm">
+          <div class="text-xs font-medium text-teal-50/90 mb-1">平均每日總被動利息</div>
+          <div id="statDailyInterest" class="num-mono text-lg sm:text-xl font-bold truncate">+0.00</div>
+          <div class="text-[11px] text-teal-100/80 mt-1">所有進行中加總</div>
+        </div>
+      </div>
+
+      <!-- 進行中幣種佔比進度條 -->
+      <section class="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200/80 dark:border-slate-800 shadow-sm space-y-3">
+        <div class="flex items-center justify-between">
+          <h2 class="text-xs font-bold text-slate-700 dark:text-slate-200">進行中幣種佔比（折合 HKD）</h2>
+          <span id="fxSummaryNote" class="text-[10px] text-slate-400 dark:text-slate-500">以獨立／預設匯率換算</span>
+        </div>
+        <div id="currencyBreakdownList" class="space-y-2.5">
+          <!-- 由 JS 動態產生 -->
+        </div>
+      </section>
+    </div>
+
+    <!-- ==================== 分頁二：記錄 ==================== -->
+    <div id="pageRecords" class="hidden space-y-4">
+      <!-- 狀態分頁與排序列 -->
+      <section class="flex items-center justify-between gap-2">
+        <div class="inline-flex bg-slate-200/80 dark:bg-slate-800/80 p-1 rounded-xl">
+          <button id="tabActive" type="button" class="px-3.5 py-2 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm">
+            進行中
+            <span id="badgeActive" class="num-mono px-1.5 py-0.5 text-[10px] rounded-full bg-teal-100 dark:bg-teal-900/60 text-teal-700 dark:text-teal-300">0</span>
+          </button>
+          <button id="tabMatured" type="button" class="px-3.5 py-2 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white">
+            已到期紀錄
+            <span id="badgeMatured" class="num-mono px-1.5 py-0.5 text-[10px] rounded-full bg-slate-300/70 dark:bg-slate-700 text-slate-700 dark:text-slate-300">0</span>
+          </button>
+        </div>
+
+        <div class="relative">
+          <select id="sortSelect" aria-label="排序方式" class="appearance-none bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 rounded-xl pl-3 pr-8 py-2.5 focus:outline-none focus:ring-2 focus:ring-teal-500">
+            <option value="maturity_asc">最快到期優先</option>
+            <option value="maturity_desc">最晚到期優先</option>
+            <option value="principal_desc">本金由高至低</option>
+            <option value="rate_desc">利率由高至低</option>
+          </select>
+          <svg class="w-4 h-4 text-slate-400 pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/>
+          </svg>
+        </div>
+      </section>
+
+      <!-- 定期存款卡片列表 -->
+      <section id="depositList" class="space-y-3" aria-label="定期存款清單"></section>
+
+      <!-- 空狀態提示 -->
+      <div id="emptyState" class="hidden py-12 px-6 text-center bg-white dark:bg-slate-900 rounded-2xl border border-dashed border-slate-300 dark:border-slate-700">
+        <div class="w-12 h-12 mx-auto mb-3 rounded-2xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-slate-400">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+          </svg>
+        </div>
+        <h3 class="text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">暫無定期存款紀錄</h3>
+        <p class="text-xs text-slate-500 dark:text-slate-400">點擊右下方「＋」按鈕新增第一筆定期存款。</p>
+      </div>
+
+      <!-- 本機備份、CSV 匯出與還原區塊 -->
+      <section class="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-3">
+        <div>
+          <h2 class="text-xs font-semibold text-slate-600 dark:text-slate-300">資料安全與報表匯出</h2>
+          <p class="text-[11px] text-slate-400 dark:text-slate-500">資料自動儲存於本機瀏覽器 localStorage（離線可用）</p>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <button id="exportBtn" type="button" class="flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 active:scale-[0.98] transition">
+            <svg class="w-4 h-4 text-teal-600 dark:text-teal-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
+            </svg>
+            匯出 JSON 備份
+          </button>
+          <label for="importInput" class="cursor-pointer flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 active:scale-[0.98] transition">
+            <svg class="w-4 h-4 text-indigo-600 dark:text-indigo-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/>
+            </svg>
+            匯入還原
+            <input id="importInput" type="file" accept=".json,application/json" class="hidden">
+          </label>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <button id="exportCsvBtn" type="button" class="flex items-center justify-center gap-1.5 py-3 px-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 text-xs font-bold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 active:scale-[0.98] transition">
+            <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+            </svg>
+            <span class="truncate">匯出 Excel / CSV 報表</span>
+          </button>
+          <label for="importSpreadsheetInput" class="cursor-pointer flex items-center justify-center gap-1.5 py-3 px-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/70 text-xs font-bold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 active:scale-[0.98] transition">
+            <svg class="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+            </svg>
+            <span class="truncate">匯入 Excel / CSV</span>
+            <input id="importSpreadsheetInput" type="file" accept=".csv,.xlsx,.xls,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" class="hidden">
+          </label>
+        </div>
+      </section>
+    </div>
+
+    <!-- ==================== 分頁三：反向計算機 ==================== -->
+    <div id="pageCalc" class="hidden space-y-4">
+      <div class="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200/80 dark:border-slate-800 shadow-sm space-y-4">
+        <div>
+          <h2 class="text-sm font-bold text-slate-900 dark:text-white">反向定期存款計算機</h2>
+          <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">輸入目標利息，即時反推實際年利率或所需本金</p>
+        </div>
+
+        <!-- 計算模式切換 -->
+        <div class="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+          <button id="calcModeRateBtn" type="button" class="py-2.5 px-2 rounded-lg text-xs font-bold transition bg-white dark:bg-slate-900 text-teal-700 dark:text-teal-400 shadow-sm">推算年利率</button>
+          <button id="calcModePrincipalBtn" type="button" class="py-2.5 px-2 rounded-lg text-xs font-bold transition text-slate-500 dark:text-slate-400">推算所需本金</button>
+        </div>
+
+        <!-- 計息基準 -->
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-semibold text-slate-600 dark:text-slate-300">計息基準</span>
+          <div class="inline-flex gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+            <button type="button" data-calc-basis="365" class="calc-basis-btn px-3 py-1.5 rounded-lg text-xs font-bold num-mono bg-white dark:bg-slate-900 text-teal-700 dark:text-teal-400 shadow-sm">365 天</button>
+            <button type="button" data-calc-basis="360" class="calc-basis-btn px-3 py-1.5 rounded-lg text-xs font-bold num-mono text-slate-500 dark:text-slate-400">360 天</button>
+          </div>
+        </div>
+
+        <!-- 存款期設定 -->
+        <div class="rounded-2xl bg-slate-50 dark:bg-slate-800/60 p-3.5 border border-slate-200/80 dark:border-slate-700/80 space-y-3">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-semibold text-slate-600 dark:text-slate-300">存款期</span>
+            <div class="inline-flex bg-slate-200/80 dark:bg-slate-900 p-0.5 rounded-lg">
+              <button type="button" id="calcTermDaysBtn" class="px-2.5 py-1 rounded-md text-[11px] font-semibold bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs">按天數</button>
+              <button type="button" id="calcTermDateBtn" class="px-2.5 py-1 rounded-md text-[11px] font-semibold text-slate-500 dark:text-slate-400">按日期</button>
+            </div>
+          </div>
+          <div id="calcDaysGroup" class="space-y-2.5">
+            <div class="flex items-center gap-2">
+              <input id="calcDaysInput" type="number" min="1" value="90" inputmode="numeric" class="num-mono flex-1 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 px-3.5 py-2.5 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-teal-500">
+              <span class="text-xs font-medium text-slate-500 shrink-0">天</span>
+            </div>
+            <div class="grid grid-cols-4 gap-1.5">
+              <button type="button" data-calc-days="30" class="calc-quick-days py-1.5 rounded-lg text-[11px] font-semibold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300">30天</button>
+              <button type="button" data-calc-days="90" class="calc-quick-days py-1.5 rounded-lg text-[11px] font-semibold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300">90天</button>
+              <button type="button" data-calc-days="180" class="calc-quick-days py-1.5 rounded-lg text-[11px] font-semibold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300">180天</button>
+              <button type="button" data-calc-days="365" class="calc-quick-days py-1.5 rounded-lg text-[11px] font-semibold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300">365天</button>
+            </div>
+          </div>
+          <div id="calcDateGroup" class="hidden grid grid-cols-2 gap-2.5">
+            <div>
+              <label for="calcStartDate" class="block text-[11px] text-slate-500 dark:text-slate-400 mb-1">起息日</label>
+              <input id="calcStartDate" type="date" class="num-mono w-full rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-semibold">
+            </div>
+            <div>
+              <label for="calcEndDate" class="block text-[11px] text-slate-500 dark:text-slate-400 mb-1">到期日</label>
+              <input id="calcEndDate" type="date" class="num-mono w-full rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-semibold">
+            </div>
+          </div>
+        </div>
+
+        <!-- 數值輸入 -->
+        <div class="space-y-3">
+          <div id="calcPrincipalWrap">
+            <label for="calcPrincipalInput" class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">存款本金</label>
+            <input id="calcPrincipalInput" type="number" value="100000" step="0.01" inputmode="decimal" class="num-mono w-full rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-3.5 py-2.5 text-sm font-bold focus:outline-none focus:ring-2 focus:ring-teal-500">
+          </div>
+          <div id="calcRateWrap" class="hidden">
+            <label for="calcRateInput" class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">已知年利率 (%)</label>
+            <input id="calcRateInput" type="number" value="3.80" step="0.001" inputmode="decimal" class="num-mono w-full rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-3.5 py-2.5 text-sm font-bold focus:outline-none focus:ring-2 focus:ring-teal-500">
+          </div>
+          <div>
+            <label for="calcInterestInput" class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">目標總利息 (元)</label>
+            <input id="calcInterestInput" type="number" value="1000" step="0.01" inputmode="decimal" class="num-mono w-full rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-3.5 py-2.5 text-sm font-bold focus:outline-none focus:ring-2 focus:ring-teal-500">
+          </div>
+        </div>
+
+        <!-- 試算結果卡片 -->
+        <div class="rounded-2xl bg-gradient-to-br from-teal-600 to-emerald-600 dark:from-teal-700 dark:to-emerald-800 p-4 text-white space-y-2">
+          <div id="calcResultLabel" class="text-xs font-medium text-teal-50/90">反推實際年利率</div>
+          <div id="calcResultValue" class="num-mono text-2xl font-bold tracking-tight">0.000%</div>
+          <div class="flex items-center justify-between text-[11px] text-teal-50/90 pt-2 border-t border-white/15">
+            <span id="calcSubTotal" class="num-mono">本利和：0.00</span>
+            <span id="calcSubDaily" class="num-mono">每日利息：+0.00</span>
+          </div>
+          <div id="calcFormulaHint" class="text-[10px] num-mono text-teal-100/80">--</div>
+        </div>
+
+        <button id="applyCalcToAddBtn" type="button" class="w-full py-3 rounded-xl bg-slate-900 dark:bg-teal-500 text-white dark:text-slate-950 text-xs font-bold shadow-sm hover:opacity-95 active:scale-[0.98] transition">
+          將此試算結果新增為定存紀錄
+        </button>
+      </div>
+    </div>
+
+  </main>
+
+  <!-- 浮動新增按鈕（總覽與記錄頁顯示） -->
+  <button id="fabAddBtn" type="button" aria-label="新增定期存款" class="fixed right-4 bottom-20 z-20 w-14 h-14 rounded-2xl bg-teal-600 hover:bg-teal-700 dark:bg-teal-500 dark:hover:bg-teal-400 text-white dark:text-slate-950 shadow-lg shadow-teal-600/30 flex items-center justify-center active:scale-95 transition">
+    <svg class="w-7 h-7" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+      <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/>
+    </svg>
+  </button>
+
+  <!-- 底部三欄導覽列 -->
+  <nav class="fixed bottom-0 left-0 right-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 pb-safe">
+    <div class="max-w-lg mx-auto grid grid-cols-3 h-16">
+      <button type="button" data-nav="overview" class="nav-btn flex flex-col items-center justify-center gap-1 text-teal-600 dark:text-teal-400 font-bold transition">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"/>
+        </svg>
+        <span class="text-[11px]">總覽</span>
+      </button>
+      <button type="button" data-nav="records" class="nav-btn flex flex-col items-center justify-center gap-1 text-slate-400 dark:text-slate-500 font-medium transition">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01M9 16h.01"/>
+        </svg>
+        <span class="text-[11px]">記錄</span>
+      </button>
+      <button type="button" data-nav="calc" class="nav-btn flex flex-col items-center justify-center gap-1 text-slate-400 dark:text-slate-500 font-medium transition">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M9 7h6m0 10v-3m-3 3h.01M9 17h.01M9 14h.01M12 14h.01M15 11h.01M12 11h.01M9 11h.01M7 21h10a2 2 0 002-2V5a2 2 0 00-2-2H7a2 2 0 00-2 2v14a2 2 0 002 2z"/>
+        </svg>
+        <span class="text-[11px]">反向計算機</span>
+      </button>
+    </div>
+  </nav>
+
+  <!-- 新增／編輯 Bottom Sheet Modal -->
+  <div id="formModal" class="fixed inset-0 z-50 hidden">
+    <div id="modalBackdrop" class="absolute inset-0 bg-slate-900/60 backdrop-blur-xs animate-fade-in"></div>
+    <div class="relative z-10 flex items-end sm:items-center justify-center min-h-full p-0 sm:p-4 pointer-events-none">
+      <div class="pointer-events-auto w-full max-w-lg bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-3xl shadow-2xl border-t sm:border border-slate-200 dark:border-slate-800 max-h-[92vh] flex flex-col animate-slide-up">
+        <div class="flex items-center justify-between px-5 py-4 border-b border-slate-100 dark:border-slate-800 shrink-0">
+          <h2 id="modalTitle" class="text-base font-bold text-slate-900 dark:text-white">新增定期存款</h2>
+          <button id="closeModalBtn" type="button" aria-label="關閉" class="p-2 -mr-2 rounded-full text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
+            </svg>
+          </button>
+        </div>
+
+        <form id="depositForm" class="overflow-y-auto px-5 py-4 space-y-4 flex-1">
+          <input type="hidden" id="editId">
+
+          <!-- 1. 銀行名稱 -->
+          <div>
+            <label for="bankSelect" class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">銀行名稱</label>
+            <select id="bankSelect" required class="w-full rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-3.5 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500">
+              <option value="匯豐 HSBC">匯豐 HSBC</option>
+              <option value="中銀香港 BOCHK">中銀香港 BOCHK</option>
+              <option value="恒生銀行">恒生銀行</option>
+              <option value="渣打銀行">渣打銀行</option>
+              <option value="東亞銀行">東亞銀行</option>
+              <option value="信銀國際">信銀國際</option>
+              <option value="建行亞洲">建行亞洲</option>
+              <option value="工銀亞洲">工銀亞洲</option>
+              <option value="MOX">MOX</option>
+              <option value="ZA Bank">ZA Bank</option>
+              <option value="WeLab Bank">WeLab Bank</option>
+              <option value="富邦銀行">富邦銀行</option>
+              <option value="大新銀行">大新銀行</option>
+              <option value="__CUSTOM__">其他自訂...</option>
+            </select>
+            <input id="customBankInput" type="text" placeholder="請輸入銀行名稱（例如：招商永隆）" class="hidden mt-2 w-full rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-3.5 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500">
+          </div>
+
+          <!-- 2. 幣種 & 3. 計息基準 -->
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label for="currencySelect" class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">存款幣種</label>
+              <select id="currencySelect" class="w-full rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-3.5 py-3 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-teal-500">
+                <option value="HKD">HKD 港元</option>
+                <option value="USD">USD 美元</option>
+                <option value="RMB">RMB 人民幣</option>
+                <option value="GBP">GBP 英鎊</option>
+                <option value="AUD">AUD 澳元</option>
+                <option value="CAD">CAD 加元</option>
+                <option value="JPY">JPY 日圓</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">計息基準（天數）</label>
+              <div class="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+                <button type="button" data-basis="365" class="basis-btn py-2 rounded-lg text-xs font-bold num-mono transition bg-white dark:bg-slate-900 text-teal-700 dark:text-teal-400 shadow-sm">365 天</button>
+                <button type="button" data-basis="360" class="basis-btn py-2 rounded-lg text-xs font-bold num-mono transition text-slate-500 dark:text-slate-400">360 天</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 外幣獨立折合 HKD 匯率輸入框（非 HKD 時顯示） -->
+          <div id="customFxGroup" class="hidden rounded-xl bg-indigo-50/70 dark:bg-indigo-950/30 p-3 border border-indigo-200/80 dark:border-indigo-800/60">
+            <label for="fxRateInput" class="block text-xs font-semibold text-indigo-800 dark:text-indigo-300 mb-1">此筆折合 HKD 匯率（1 <span id="fxRateCurLabel">USD</span> 兌 HKD）</label>
+            <input id="fxRateInput" type="number" min="0.0001" step="0.0001" placeholder="7.78" inputmode="decimal" class="num-mono w-full rounded-xl bg-white dark:bg-slate-900 border border-indigo-200 dark:border-indigo-800 px-3.5 py-2.5 text-sm font-bold focus:outline-none focus:ring-2 focus:ring-indigo-500">
+            <p class="text-[10px] text-indigo-700/70 dark:text-indigo-300/70 mt-1">留空則沿用頂部「匯率」設定中的預設值。</p>
+          </div>
+
+          <!-- 4. 起息日 -->
+          <div>
+            <label for="startDateInput" class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">起息日（Start Date）</label>
+            <input id="startDateInput" type="date" required class="num-mono w-full rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-3.5 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500">
+          </div>
+
+          <!-- 5. 存款期設定 -->
+          <div class="rounded-2xl bg-slate-50 dark:bg-slate-800/60 p-3.5 border border-slate-200/80 dark:border-slate-700/80 space-y-3">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-semibold text-slate-600 dark:text-slate-300">存款期設定</span>
+              <div class="inline-flex bg-slate-200/80 dark:bg-slate-900 p-0.5 rounded-lg">
+                <button type="button" id="modeDaysBtn" class="px-2.5 py-1 rounded-md text-[11px] font-semibold bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs transition">按天數</button>
+                <button type="button" id="modeDateBtn" class="px-2.5 py-1 rounded-md text-[11px] font-semibold text-slate-500 dark:text-slate-400 transition">按到期日</button>
+              </div>
+            </div>
+
+            <div id="termDaysGroup" class="space-y-2.5">
+              <div class="flex items-center gap-2">
+                <input id="daysInput" type="number" min="1" max="3650" step="1" value="90" inputmode="numeric" class="num-mono flex-1 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 px-3.5 py-2.5 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-teal-500">
+                <span class="text-xs font-medium text-slate-500 shrink-0">天</span>
+              </div>
+              <div class="grid grid-cols-4 gap-1.5">
+                <button type="button" data-days="30" class="quick-days-btn py-1.5 rounded-lg text-[11px] font-semibold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 active:scale-95 transition">1個月<br><span class="num-mono text-[10px] text-slate-400">30天</span></button>
+                <button type="button" data-days="90" class="quick-days-btn py-1.5 rounded-lg text-[11px] font-semibold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 active:scale-95 transition">3個月<br><span class="num-mono text-[10px] text-slate-400">90天</span></button>
+                <button type="button" data-days="180" class="quick-days-btn py-1.5 rounded-lg text-[11px] font-semibold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 active:scale-95 transition">6個月<br><span class="num-mono text-[10px] text-slate-400">180天</span></button>
+                <button type="button" data-days="365" class="quick-days-btn py-1.5 rounded-lg text-[11px] font-semibold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 active:scale-95 transition">12個月<br><span class="num-mono text-[10px] text-slate-400">365天</span></button>
+              </div>
+              <div class="text-xs text-slate-500 dark:text-slate-400 flex items-center justify-between pt-0.5">
+                <span>自動推算到期日：</span>
+                <span id="computedMaturityText" class="num-mono font-bold text-slate-800 dark:text-slate-100">--</span>
+              </div>
+            </div>
+
+            <div id="termDateGroup" class="hidden space-y-2">
+              <input id="maturityDateInput" type="date" class="num-mono w-full rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 px-3.5 py-2.5 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-teal-500">
+              <div class="text-xs text-slate-500 dark:text-slate-400 flex items-center justify-between pt-0.5">
+                <span>實際存款天數：</span>
+                <span id="computedDaysText" class="num-mono font-bold text-slate-800 dark:text-slate-100">-- 天</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- 6. 本金 -->
+          <div>
+            <label for="principalInput" class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">存款本金（Principal）</label>
+            <div class="relative">
+              <span id="principalCurrencyPrefix" class="num-mono absolute left-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">HKD</span>
+              <input id="principalInput" type="number" min="0.01" step="0.01" placeholder="100000" inputmode="decimal" required class="num-mono w-full rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 pl-12 pr-3.5 py-3 text-base font-bold focus:outline-none focus:ring-2 focus:ring-teal-500">
+            </div>
+          </div>
+
+          <!-- 7. 核心雙向連動 -->
+          <div class="rounded-2xl bg-teal-50/70 dark:bg-teal-950/30 p-3.5 border border-teal-200/80 dark:border-teal-800/60 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold text-teal-800 dark:text-teal-300">利率 ⇄ 總利息 雙向試算</span>
+              <span id="basisHintText" class="text-[10px] num-mono text-teal-700/80 dark:text-teal-400/80">基準: 365天</span>
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label for="rateInput" class="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">已知年利率 (%)</label>
+                <div class="relative">
+                  <input id="rateInput" type="number" min="0" step="0.001" placeholder="3.80" inputmode="decimal" class="num-mono w-full rounded-xl bg-white dark:bg-slate-900 border border-teal-200 dark:border-teal-800 pl-3 pr-7 py-2.5 text-sm font-bold text-teal-700 dark:text-teal-300 focus:outline-none focus:ring-2 focus:ring-teal-500">
+                  <span class="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">%</span>
+                </div>
+              </div>
+              <div>
+                <label for="interestInput" class="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">到期總利息 (元)</label>
+                <input id="interestInput" type="number" min="0" step="0.01" placeholder="936.99" inputmode="decimal" class="num-mono w-full rounded-xl bg-white dark:bg-slate-900 border border-teal-200 dark:border-teal-800 px-3 py-2.5 text-sm font-bold text-emerald-700 dark:text-emerald-400 focus:outline-none focus:ring-2 focus:ring-teal-500">
+              </div>
+            </div>
+          </div>
+
+          <!-- 8. 即時試算摘要 -->
+          <div class="rounded-xl bg-slate-100 dark:bg-slate-800/80 px-4 py-3 flex items-center justify-between">
+            <div>
+              <div class="text-[11px] text-slate-500 dark:text-slate-400">預計到期本利和</div>
+              <div id="previewTotal" class="num-mono text-base font-bold text-slate-900 dark:text-white">--</div>
+            </div>
+            <div class="text-right">
+              <div class="text-[11px] text-slate-500 dark:text-slate-400">平均每日利息</div>
+              <div id="previewDaily" class="num-mono text-sm font-bold text-emerald-600 dark:text-emerald-400">--</div>
+            </div>
+          </div>
+
+          <!-- 9. 備註 -->
+          <div>
+            <label for="noteInput" class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">備註（選填）</label>
+            <input id="noteInput" type="text" placeholder="例如：新資金優惠、經手機銀行開立" class="w-full rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500">
+          </div>
+
+          <div class="pt-2 pb-safe flex items-center gap-2.5">
+            <button id="deleteInModalBtn" type="button" class="hidden px-4 py-3 rounded-xl bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400 text-xs font-bold active:scale-95 transition">刪除</button>
+            <button id="cancelModalBtn" type="button" class="flex-1 py-3 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-bold active:scale-95 transition">取消</button>
+            <button type="submit" class="flex-[1.6] py-3 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold shadow-sm active:scale-95 transition">儲存定存</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- 全域匯率設定 Modal -->
+  <div id="fxModal" class="fixed inset-0 z-50 hidden flex items-center justify-center p-4">
+    <div id="fxBackdrop" class="absolute inset-0 bg-slate-900/60 backdrop-blur-xs"></div>
+    <div class="relative z-10 w-full max-w-sm bg-white dark:bg-slate-900 rounded-2xl p-5 shadow-xl border border-slate-200 dark:border-slate-800 space-y-4">
+      <div class="flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-bold text-slate-900 dark:text-white">全域匯率設定</h3>
+          <p class="text-[11px] text-slate-500 dark:text-slate-400">用於「全部 (折合 HKD)」總覽與預設換算</p>
+        </div>
+        <button id="closeFxBtn" type="button" aria-label="關閉" class="p-1.5 rounded-full text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
+          </svg>
+        </button>
+      </div>
+      <div id="fxInputsContainer" class="grid grid-cols-2 gap-3"></div>
+      <button id="saveFxBtn" type="button" class="w-full py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold shadow-sm active:scale-[0.98] transition">儲存匯率設定</button>
+    </div>
+  </div>
+
+  <!-- 自訂刪除確認 Modal（取代 confirm()） -->
+  <div id="confirmModal" class="fixed inset-0 z-50 hidden flex items-center justify-center p-4">
+    <div class="absolute inset-0 bg-slate-900/60 backdrop-blur-xs"></div>
+    <div class="relative z-10 w-full max-w-xs bg-white dark:bg-slate-900 rounded-2xl p-5 shadow-xl border border-slate-200 dark:border-slate-800 space-y-4">
+      <div>
+        <h3 class="text-base font-bold text-slate-900 dark:text-white">確定刪除此筆定存？</h3>
+        <p id="confirmMessage" class="text-xs text-slate-500 dark:text-slate-400 mt-1">刪除後將無法復原，建議先匯出 JSON 備份。</p>
+      </div>
+      <div class="flex gap-2.5">
+        <button id="confirmCancelBtn" type="button" class="flex-1 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200">取消</button>
+        <button id="confirmOkBtn" type="button" class="flex-1 py-2.5 rounded-xl bg-rose-600 text-xs font-bold text-white">確定刪除</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Excel / CSV 匯入模式選擇 Modal -->
+  <div id="importChoiceModal" class="fixed inset-0 z-50 hidden flex items-center justify-center p-4">
+    <div id="importChoiceBackdrop" class="absolute inset-0 bg-slate-900/60 backdrop-blur-xs"></div>
+    <div class="relative z-10 w-full max-w-sm bg-white dark:bg-slate-900 rounded-2xl p-5 shadow-xl border border-slate-200 dark:border-slate-800 space-y-4">
+      <div class="flex items-start gap-3">
+        <div class="w-9 h-9 rounded-xl bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+          </svg>
+        </div>
+        <div>
+          <h3 class="text-base font-bold text-slate-900 dark:text-white">匯入 Excel / CSV 報表</h3>
+          <p id="importChoiceSummary" class="text-xs text-slate-500 dark:text-slate-400 mt-1">已偵測到 0 筆有效定期存款紀錄，請選擇匯入方式：</p>
+        </div>
+      </div>
+      <div class="space-y-2">
+        <button id="importMergeBtn" type="button" class="w-full py-2.5 px-4 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold shadow-sm transition active:scale-[0.98]">
+          合併新增（保留現有紀錄）
+        </button>
+        <button id="importReplaceBtn" type="button" class="w-full py-2.5 px-4 rounded-xl bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800/70 text-xs font-bold hover:bg-amber-100 transition active:scale-[0.98]">
+          覆蓋取代（清空現有紀錄）
+        </button>
+        <button id="importChoiceCancelBtn" type="button" class="w-full py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-xs font-semibold hover:bg-slate-200 dark:hover:bg-slate-700 transition">
+          取消
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast 提示訊息 -->
+  <div id="toast" class="fixed top-16 left-1/2 -translate-x-1/2 z-[60] pointer-events-none opacity-0 transition-opacity duration-200">
+    <div id="toastInner" class="px-4 py-2.5 rounded-full bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-semibold shadow-lg whitespace-nowrap">
+      提示訊息
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      const STORAGE_KEY = 'hk_td_tracker_records_v1';
+      const THEME_KEY = 'hk_td_tracker_theme_v1';
+      const FX_KEY = 'hk_td_tracker_fx_v1';
+      const CURRENCY_ORDER = ['HKD', 'USD', 'RMB', 'GBP', 'AUD', 'CAD', 'JPY'];
+      const DEFAULT_FX = {
+        HKD: 1,
+        USD: 7.78,
+        RMB: 1.07,
+        GBP: 9.85,
+        AUD: 5.10,
+        CAD: 5.65,
+        JPY: 0.052
+      };
+      const PRESET_BANKS = [
+        '匯豐 HSBC', '中銀香港 BOCHK', '恒生銀行', '渣打銀行', '東亞銀行',
+        '信銀國際', '建行亞洲', '工銀亞洲', 'MOX', 'ZA Bank',
+        'WeLab Bank', '富邦銀行', '大新銀行'
+      ];
+
+      let state = {
+        records: [],
+        fxRates: { ...DEFAULT_FX },
+        activePage: 'overview',
+        currencyFilter: 'ALL',
+        statusTab: 'active', // 'active' | 'matured'
+        sortBy: 'maturity_asc',
+        termMode: 'days', // 'days' | 'date'
+        basis: 365,
+        lastEditedField: 'rate', // 'rate' | 'interest'
+        calcMode: 'rate', // 'rate' | 'principal'
+        calcBasis: 365,
+        calcTermMode: 'days', // 'days' | 'date'
+        pendingDeleteId: null,
+        pendingImportRecords: null,
+        pendingImportSkipped: 0
+      };
+
+      // --- 日期與數字工具 ---
+      function formatDateStr(d) {
+        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      }
+      function getTodayStr() { return formatDateStr(new Date()); }
+      function parseLocalDate(str) {
+        const [y, m, d] = str.split('-').map(Number);
+        return new Date(y, m - 1, d);
+      }
+      function addDays(dateStr, days) {
+        const d = parseLocalDate(dateStr);
+        d.setDate(d.getDate() + Number(days));
+        return formatDateStr(d);
+      }
+      function diffDays(startStr, endStr) {
+        return Math.round((parseLocalDate(endStr).getTime() - parseLocalDate(startStr).getTime()) / 86400000);
+      }
+      function fmtMoney(num, decimals = 2) {
+        if (!isFinite(num)) return '0.00';
+        return Number(num).toLocaleString('en-US', {
+          minimumFractionDigits: decimals,
+          maximumFractionDigits: decimals
+        });
+      }
+      function escapeHtml(str) {
+        return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+      }
+
+      let toastTimer = null;
+      function showToast(msg) {
+        const el = document.getElementById('toast');
+        document.getElementById('toastInner').textContent = msg;
+        el.classList.remove('opacity-0');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => el.classList.add('opacity-0'), 2400);
+      }
+
+      // --- 主題管理 ---
+      function applyTheme(mode) {
+        const root = document.documentElement;
+        const sun = document.getElementById('sunIcon');
+        const moon = document.getElementById('moonIcon');
+        if (mode === 'dark') {
+          root.classList.add('dark');
+          sun.classList.remove('hidden');
+          moon.classList.add('hidden');
+        } else {
+          root.classList.remove('dark');
+          sun.classList.add('hidden');
+          moon.classList.remove('hidden');
+        }
+      }
+      function initTheme() {
+        const saved = localStorage.getItem(THEME_KEY);
+        if (saved === 'dark' || saved === 'light') {
+          applyTheme(saved);
+        } else {
+          applyTheme(window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+        }
+      }
+
+      // --- 讀取與儲存 ---
+      function loadFxRates() {
+        try {
+          const raw = localStorage.getItem(FX_KEY);
+          if (raw) state.fxRates = { ...DEFAULT_FX, ...JSON.parse(raw) };
+        } catch (e) {}
+      }
+      function saveFxRates() {
+        try { localStorage.setItem(FX_KEY, JSON.stringify(state.fxRates)); } catch (e) {}
+      }
+      function getRecordFx(rec) {
+        if (rec.currency === 'HKD') return 1;
+        if (rec.fxRate && Number(rec.fxRate) > 0) return Number(rec.fxRate);
+        return Number(state.fxRates[rec.currency]) || 1;
+      }
+
+      function loadRecords() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed)) { state.records = parsed; return; }
+          }
+        } catch (e) {}
+
+        // 內建兩筆示範資料（HKD 匯豐與 USD 渣打）
+        const today = getTodayStr();
+        const start1 = addDays(today, -15);
+        const start2 = addDays(today, -30);
+        state.records = [
+          {
+            id: 'demo-hsbc-hkd',
+            bank: '匯豐 HSBC',
+            currency: 'HKD',
+            basis: 365,
+            startDate: start1,
+            days: 90,
+            maturityDate: addDays(start1, 90),
+            principal: 100000,
+            rate: 3.80,
+            interest: Number((100000 * 0.038 * (90 / 365)).toFixed(2)),
+            note: '示範資料 · 新資金優惠'
+          },
+          {
+            id: 'demo-scb-usd',
+            bank: '渣打銀行',
+            currency: 'USD',
+            basis: 360,
+            fxRate: 7.78,
+            startDate: start2,
+            days: 90,
+            maturityDate: addDays(start2, 90),
+            principal: 10000,
+            rate: 4.50,
+            interest: Number((10000 * 0.045 * (90 / 360)).toFixed(2)),
+            note: '示範資料 · 美元定期（可編輯或刪除）'
+          }
+        ];
+        saveRecords();
+      }
+      function saveRecords() {
+        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state.records)); } catch (e) {}
+      }
+
+      function computeMetrics(rec) {
+        const daysLeft = diffDays(getTodayStr(), rec.maturityDate);
+        const isMatured = daysLeft <= 0;
+        const principal = Number(rec.principal) || 0;
+        const interest = Number(rec.interest) || 0;
+        const days = Number(rec.days) || 1;
+        const total = principal + interest;
+        const dailyInterest = interest / days;
+        const fx = getRecordFx(rec);
+        return { daysLeft, isMatured, total, dailyInterest, fx, principalHkd: principal * fx, interestHkd: interest * fx, totalHkd: total * fx, dailyHkd: dailyInterest * fx };
+      }
+
+      // --- 頁面導覽切換 ---
+      function switchPage(page) {
+        state.activePage = page;
+        document.getElementById('pageOverview').classList.toggle('hidden', page !== 'overview');
+        document.getElementById('pageRecords').classList.toggle('hidden', page !== 'records');
+        document.getElementById('pageCalc').classList.toggle('hidden', page !== 'calc');
+        document.getElementById('fabAddBtn').classList.toggle('hidden', page === 'calc');
+
+        document.querySelectorAll('.nav-btn').forEach(btn => {
+          const isActive = btn.dataset.nav === page;
+          btn.classList.toggle('text-teal-600', isActive);
+          btn.classList.toggle('dark:text-teal-400', isActive);
+          btn.classList.toggle('font-bold', isActive);
+          btn.classList.toggle('text-slate-400', !isActive);
+          btn.classList.toggle('dark:text-slate-500', !isActive);
+          btn.classList.toggle('font-medium', !isActive);
+        });
+      }
+
+      // --- 核心：動態幣種篩選下拉選單 ---
+      function renderCurrencyFilters() {
+        const select = document.getElementById('currencyFilterSelect');
+        const activeCurrenciesSet = new Set();
+
+        state.records.forEach(r => {
+          if (!computeMetrics(r).isMatured && r.currency) {
+            activeCurrenciesSet.add(r.currency);
+          }
+        });
+
+        // 自動重設保護：若當前選取幣種已不存在進行中存款，切回 "ALL"
+        if (state.currencyFilter !== 'ALL' && !activeCurrenciesSet.has(state.currencyFilter)) {
+          state.currencyFilter = 'ALL';
+        }
+
+        // 依常用順序排列，其餘自訂幣種放後面
+        const sortedCurrencies = Array.from(activeCurrenciesSet).sort((a, b) => {
+          const ia = CURRENCY_ORDER.indexOf(a);
+          const ib = CURRENCY_ORDER.indexOf(b);
+          if (ia !== -1 && ib !== -1) return ia - ib;
+          if (ia !== -1) return -1;
+          if (ib !== -1) return 1;
+          return a.localeCompare(b);
+        });
+
+        // 永遠保留第一個選項：<option value="ALL">全部 (折合 HKD)</option>
+        select.innerHTML = [
+          `<option value="ALL">全部 (折合 HKD)</option>`,
+          ...sortedCurrencies.map(cur => `<option value="${escapeHtml(cur)}">${escapeHtml(cur)}</option>`)
+        ].join('');
+
+        select.value = state.currencyFilter;
+      }
+
+      // --- 總覽儀表板 ---
+      function renderDashboard() {
+        const isAll = state.currencyFilter === 'ALL';
+        const allActive = state.records.filter(r => !computeMetrics(r).isMatured);
+        const filteredActive = allActive.filter(r => isAll || r.currency === state.currencyFilter);
+
+        let sumPrincipal = 0, sumInterest = 0, sumDaily = 0;
+        filteredActive.forEach(r => {
+          const m = computeMetrics(r);
+          sumPrincipal += isAll ? m.principalHkd : Number(r.principal) || 0;
+          sumInterest += isAll ? m.interestHkd : Number(r.interest) || 0;
+          sumDaily += isAll ? m.dailyHkd : m.dailyInterest;
+        });
+
+        document.getElementById('statPrincipal').textContent = fmtMoney(sumPrincipal);
+        document.getElementById('statMaturity').textContent = fmtMoney(sumPrincipal + sumInterest);
+        document.getElementById('statInterest').textContent = `+${fmtMoney(sumInterest)}`;
+        document.getElementById('statDailyInterest').textContent = `+${fmtMoney(sumDaily)}`;
+        document.getElementById('statCountLabel').textContent = `進行中 ${filteredActive.length} 筆`;
+        document.getElementById('statCurrencyTag').textContent = isAll ? 'HKD (折合)' : state.currencyFilter;
+
+        // 7 天內到期提醒條
+        const upcoming = allActive.filter(r => computeMetrics(r).daysLeft <= 7);
+        const alertBtn = document.getElementById('upcomingAlertBtn');
+        if (upcoming.length > 0) {
+          alertBtn.classList.remove('hidden');
+          document.getElementById('upcomingAlertText').textContent = `提醒：有 ${upcoming.length} 筆定存將於 7 天內到期`;
+        } else {
+          alertBtn.classList.add('hidden');
+        }
+
+        // 幣種佔比進度條
+        const breakdownEl = document.getElementById('currencyBreakdownList');
+        const map = new Map();
+        let totalHkd = 0;
+        allActive.forEach(r => {
+          const m = computeMetrics(r);
+          map.set(r.currency, (map.get(r.currency) || 0) + m.principalHkd);
+          totalHkd += m.principalHkd;
+        });
+
+        if (allActive.length === 0) {
+          breakdownEl.innerHTML = `<p class="text-xs text-slate-400">目前沒有進行中的定期存款</p>`;
+          return;
+        }
+
+        const palette = {
+          HKD: 'bg-teal-500', USD: 'bg-indigo-500', RMB: 'bg-rose-500',
+          GBP: 'bg-amber-500', AUD: 'bg-emerald-500'
+        };
+        breakdownEl.innerHTML = Array.from(map.entries())
+          .sort((a, b) => b[1] - a[1])
+          .map(([cur, hkdVal]) => {
+            const pct = totalHkd > 0 ? (hkdVal / totalHkd) * 100 : 0;
+            const barCls = palette[cur] || 'bg-slate-500';
+            return `
+              <div class="space-y-1">
+                <div class="flex items-center justify-between text-xs">
+                  <span class="font-bold text-slate-700 dark:text-slate-200">${escapeHtml(cur)}</span>
+                  <span class="num-mono text-slate-500 dark:text-slate-400">HKD ${fmtMoney(hkdVal, 0)} (${pct.toFixed(1)}%)</span>
+                </div>
+                <div class="h-2 w-full bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+                  <div class="h-full ${barCls} rounded-full transition-all duration-300" style="width:${pct}%"></div>
+                </div>
+              </div>
+            `;
+          }).join('');
+      }
+
+      // --- 記錄頁列表 ---
+      function renderTabsAndList() {
+        const activeList = state.records.filter(r => !computeMetrics(r).isMatured);
+        const maturedList = state.records.filter(r => computeMetrics(r).isMatured);
+
+        document.getElementById('badgeActive').textContent = activeList.length;
+        document.getElementById('badgeMatured').textContent = maturedList.length;
+
+        const tabActiveBtn = document.getElementById('tabActive');
+        const tabMaturedBtn = document.getElementById('tabMatured');
+        const activeCls = ['bg-white', 'dark:bg-slate-900', 'text-slate-900', 'dark:text-white', 'shadow-sm'];
+        const inactiveCls = ['text-slate-600', 'dark:text-slate-400'];
+
+        if (state.statusTab === 'active') {
+          tabActiveBtn.classList.add(...activeCls); tabActiveBtn.classList.remove(...inactiveCls);
+          tabMaturedBtn.classList.remove(...activeCls); tabMaturedBtn.classList.add(...inactiveCls);
+        } else {
+          tabMaturedBtn.classList.add(...activeCls); tabMaturedBtn.classList.remove(...inactiveCls);
+          tabActiveBtn.classList.remove(...activeCls); tabActiveBtn.classList.add(...inactiveCls);
+        }
+
+        const listToShow = state.statusTab === 'active' ? [...activeList] : [...maturedList];
+        listToShow.sort((a, b) => {
+          switch (state.sortBy) {
+            case 'maturity_asc': return a.maturityDate.localeCompare(b.maturityDate);
+            case 'maturity_desc': return b.maturityDate.localeCompare(a.maturityDate);
+            case 'principal_desc': return computeMetrics(b).principalHkd - computeMetrics(a).principalHkd;
+            case 'rate_desc': return Number(b.rate) - Number(a.rate);
+            default: return 0;
+          }
+        });
+
+        const listEl = document.getElementById('depositList');
+        const emptyEl = document.getElementById('emptyState');
+
+        if (listToShow.length === 0) {
+          listEl.innerHTML = '';
+          emptyEl.classList.remove('hidden');
+          return;
+        }
+        emptyEl.classList.add('hidden');
+
+        listEl.innerHTML = listToShow.map(r => {
+          const m = computeMetrics(r);
+          let statusBadge = '';
+          if (m.isMatured) {
+            statusBadge = `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-100 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300">已到期</span>`;
+          } else if (m.daysLeft <= 7) {
+            statusBadge = `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300">剩 ${m.daysLeft} 天到期</span>`;
+          } else {
+            statusBadge = `<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300">剩 ${m.daysLeft} 天</span>`;
+          }
+
+          const fxLine = r.currency !== 'HKD'
+            ? `<div class="text-[10px] num-mono text-indigo-600 dark:text-indigo-400">折合 HKD ${fmtMoney(m.totalHkd)}（匯率 ${m.fx}）</div>`
+            : '';
+
+          return `
+            <article class="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200/80 dark:border-slate-800 shadow-sm space-y-3">
+              <div class="flex items-start justify-between gap-2">
+                <div class="min-w-0">
+                  <div class="flex items-center gap-2 flex-wrap">
+                    <span class="text-sm font-bold text-slate-900 dark:text-white">${escapeHtml(r.bank)}</span>
+                    <span class="num-mono px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">${escapeHtml(r.currency)} · ${r.basis}天</span>
+                  </div>
+                  ${r.note ? `<p class="text-[11px] text-slate-500 dark:text-slate-400 mt-1 truncate">${escapeHtml(r.note)}</p>` : ''}
+                </div>
+                <div class="shrink-0">${statusBadge}</div>
+              </div>
+
+              <div class="flex items-end justify-between bg-slate-50 dark:bg-slate-800/50 rounded-xl px-3.5 py-2.5">
+                <div>
+                  <div class="text-[11px] text-slate-500 dark:text-slate-400">到期本利和 (${escapeHtml(r.currency)})</div>
+                  <div class="num-mono text-xl font-bold text-slate-900 dark:text-white tracking-tight">${fmtMoney(m.total)}</div>
+                  ${fxLine}
+                </div>
+                <div class="text-right">
+                  <div class="text-[11px] text-slate-500 dark:text-slate-400">每日利息</div>
+                  <div class="num-mono text-sm font-bold text-emerald-600 dark:text-emerald-400">+${fmtMoney(m.dailyInterest)}</div>
+                </div>
+              </div>
+
+              <div class="grid grid-cols-3 gap-2 text-xs">
+                <div>
+                  <div class="text-[10px] text-slate-400 dark:text-slate-500">本金</div>
+                  <div class="num-mono font-semibold text-slate-700 dark:text-slate-200">${fmtMoney(r.principal, 0)}</div>
+                </div>
+                <div>
+                  <div class="text-[10px] text-slate-400 dark:text-slate-500">年利率</div>
+                  <div class="num-mono font-bold text-teal-700 dark:text-teal-400">${Number(r.rate).toFixed(3).replace(/0$/, '')}%</div>
+                </div>
+                <div class="text-right">
+                  <div class="text-[10px] text-slate-400 dark:text-slate-500">總利息</div>
+                  <div class="num-mono font-bold text-emerald-600 dark:text-emerald-400">+${fmtMoney(r.interest)}</div>
+                </div>
+              </div>
+
+              <div class="pt-2.5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-[11px]">
+                <div class="text-slate-500 dark:text-slate-400">
+                  到期：<span class="num-mono font-semibold text-slate-700 dark:text-slate-200">${r.maturityDate}</span>
+                  <span class="num-mono ml-1 text-slate-400">(${r.days}天)</span>
+                </div>
+                <div class="flex items-center gap-1.5">
+                  <button type="button" data-edit="${r.id}" class="edit-btn px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-semibold active:scale-95 transition">編輯</button>
+                  <button type="button" data-del="${r.id}" class="del-btn px-3 py-1.5 rounded-lg bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400 font-semibold active:scale-95 transition">刪除</button>
+                </div>
+              </div>
+            </article>
+          `;
+        }).join('');
+
+        listEl.querySelectorAll('.edit-btn').forEach(btn => btn.addEventListener('click', () => openEditModal(btn.dataset.edit)));
+        listEl.querySelectorAll('.del-btn').forEach(btn => btn.addEventListener('click', () => promptDelete(btn.dataset.del)));
+      }
+
+      function renderAll() {
+        renderCurrencyFilters();
+        renderDashboard();
+        renderTabsAndList();
+      }
+
+      // --- 表單邏輯與雙向連動 ---
+      const formModal = document.getElementById('formModal');
+      const bankSelect = document.getElementById('bankSelect');
+      const customBankInput = document.getElementById('customBankInput');
+      const currencySelect = document.getElementById('currencySelect');
+      const fxRateInput = document.getElementById('fxRateInput');
+      const startDateInput = document.getElementById('startDateInput');
+      const daysInput = document.getElementById('daysInput');
+      const maturityDateInput = document.getElementById('maturityDateInput');
+      const principalInput = document.getElementById('principalInput');
+      const rateInput = document.getElementById('rateInput');
+      const interestInput = document.getElementById('interestInput');
+      const noteInput = document.getElementById('noteInput');
+
+      function updateFxInputVisibility() {
+        const cur = currencySelect.value;
+        document.getElementById('principalCurrencyPrefix').textContent = cur;
+        const fxGroup = document.getElementById('customFxGroup');
+        if (cur === 'HKD') {
+          fxGroup.classList.add('hidden');
+        } else {
+          fxGroup.classList.remove('hidden');
+          document.getElementById('fxRateCurLabel').textContent = cur;
+          if (!fxRateInput.value) fxRateInput.value = state.fxRates[cur] || '';
+        }
+      }
+
+      function setBasis(val) {
+        state.basis = Number(val);
+        document.querySelectorAll('.basis-btn').forEach(btn => {
+          const isMatch = Number(btn.dataset.basis) === state.basis;
+          btn.classList.toggle('bg-white', isMatch); btn.classList.toggle('dark:bg-slate-900', isMatch);
+          btn.classList.toggle('text-teal-700', isMatch); btn.classList.toggle('dark:text-teal-400', isMatch);
+          btn.classList.toggle('shadow-sm', isMatch);
+          btn.classList.toggle('text-slate-500', !isMatch); btn.classList.toggle('dark:text-slate-400', !isMatch);
+        });
+        document.getElementById('basisHintText').textContent = `基準: ${state.basis}天`;
+        recalcBidirectional();
+      }
+
+      function setTermMode(mode) {
+        state.termMode = mode;
+        const daysBtn = document.getElementById('modeDaysBtn');
+        const dateBtn = document.getElementById('modeDateBtn');
+        const activeCls = ['bg-white', 'dark:bg-slate-700', 'text-slate-900', 'dark:text-white', 'shadow-xs'];
+        const inactiveCls = ['text-slate-500', 'dark:text-slate-400'];
+        if (mode === 'days') {
+          daysBtn.classList.add(...activeCls); daysBtn.classList.remove(...inactiveCls);
+          dateBtn.classList.remove(...activeCls); dateBtn.classList.add(...inactiveCls);
+          document.getElementById('termDaysGroup').classList.remove('hidden');
+          document.getElementById('termDateGroup').classList.add('hidden');
+        } else {
+          dateBtn.classList.add(...activeCls); dateBtn.classList.remove(...inactiveCls);
+          daysBtn.classList.remove(...activeCls); daysBtn.classList.add(...inactiveCls);
+          document.getElementById('termDateGroup').classList.remove('hidden');
+          document.getElementById('termDaysGroup').classList.add('hidden');
+        }
+        syncTermFields();
+      }
+
+      function syncTermFields() {
+        const start = startDateInput.value || getTodayStr();
+        if (state.termMode === 'days') {
+          const days = Math.max(1, parseInt(daysInput.value, 10) || 1);
+          const mat = addDays(start, days);
+          maturityDateInput.value = mat;
+          document.getElementById('computedMaturityText').textContent = mat;
+          document.getElementById('computedDaysText').textContent = `${days} 天`;
+        } else {
+          if (!maturityDateInput.value) maturityDateInput.value = addDays(start, 90);
+          const d = diffDays(start, maturityDateInput.value);
+          daysInput.value = Math.max(1, d);
+          document.getElementById('computedDaysText').textContent = d > 0 ? `${d} 天` : '日期需晚於起息日';
+          document.getElementById('computedMaturityText').textContent = maturityDateInput.value;
+        }
+        recalcBidirectional();
+      }
+
+      function recalcBidirectional() {
+        const principal = parseFloat(principalInput.value) || 0;
+        const days = parseInt(daysInput.value, 10) || 0;
+        if (principal > 0 && days > 0) {
+          if (state.lastEditedField === 'rate') {
+            const rate = parseFloat(rateInput.value);
+            interestInput.value = !isNaN(rate) ? (principal * (rate / 100) * (days / state.basis)).toFixed(2) : '';
+          } else {
+            const interest = parseFloat(interestInput.value);
+            rateInput.value = !isNaN(interest) ? ((interest / principal) * (state.basis / days) * 100).toFixed(3) : '';
+          }
+        }
+        const finalInterest = parseFloat(interestInput.value) || 0;
+        if (principal > 0 && days > 0) {
+          document.getElementById('previewTotal').textContent = `${currencySelect.value} ${fmtMoney(principal + finalInterest)}`;
+          document.getElementById('previewDaily').textContent = `+${fmtMoney(finalInterest / days)} / 天`;
+        } else {
+          document.getElementById('previewTotal').textContent = '--';
+          document.getElementById('previewDaily').textContent = '--';
+        }
+      }
+
+      function openAddModal(prefill) {
+        document.getElementById('editId').value = '';
+        document.getElementById('modalTitle').textContent = '新增定期存款';
+        document.getElementById('deleteInModalBtn').classList.add('hidden');
+        bankSelect.value = '匯豐 HSBC';
+        customBankInput.classList.add('hidden'); customBankInput.value = '';
+        currencySelect.value = state.currencyFilter !== 'ALL' ? state.currencyFilter : 'HKD';
+        fxRateInput.value = '';
+        startDateInput.value = (prefill && prefill.startDate) || getTodayStr();
+        daysInput.value = (prefill && prefill.days) || 90;
+        principalInput.value = (prefill && prefill.principal) || '';
+        rateInput.value = (prefill && prefill.rate) || '';
+        interestInput.value = (prefill && prefill.interest) || '';
+        noteInput.value = '';
+        state.lastEditedField = 'rate';
+        setBasis((prefill && prefill.basis) || (currencySelect.value === 'USD' ? 360 : 365));
+        updateFxInputVisibility();
+        setTermMode('days');
+        formModal.classList.remove('hidden');
+      }
+
+      function openEditModal(id) {
+        const rec = state.records.find(r => r.id === id);
+        if (!rec) return;
+        document.getElementById('editId').value = rec.id;
+        document.getElementById('modalTitle').textContent = '編輯定期存款';
+        document.getElementById('deleteInModalBtn').classList.remove('hidden');
+        if (PRESET_BANKS.includes(rec.bank)) {
+          bankSelect.value = rec.bank; customBankInput.classList.add('hidden'); customBankInput.value = '';
+        } else {
+          bankSelect.value = '__CUSTOM__'; customBankInput.classList.remove('hidden'); customBankInput.value = rec.bank;
+        }
+        currencySelect.value = rec.currency;
+        fxRateInput.value = rec.fxRate || '';
+        startDateInput.value = rec.startDate;
+        daysInput.value = rec.days;
+        maturityDateInput.value = rec.maturityDate;
+        principalInput.value = rec.principal;
+        rateInput.value = Number(rec.rate).toFixed(3).replace(/0$/, '');
+        interestInput.value = Number(rec.interest).toFixed(2);
+        noteInput.value = rec.note || '';
+        state.lastEditedField = 'rate';
+        setBasis(rec.basis || 365);
+        updateFxInputVisibility();
+        setTermMode('days');
+        formModal.classList.remove('hidden');
+      }
+
+      function closeModal() { formModal.classList.add('hidden'); }
+      function promptDelete(id) {
+        state.pendingDeleteId = id;
+        document.getElementById('confirmModal').classList.remove('hidden');
+      }
+
+      // --- 匯率設定 Modal ---
+      function openFxModal() {
+        const container = document.getElementById('fxInputsContainer');
+        container.innerHTML = ['USD', 'RMB', 'GBP', 'AUD', 'CAD', 'JPY'].map(cur => `
+          <div>
+            <label class="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">1 ${cur} 兌 HKD</label>
+            <input type="number" step="0.0001" data-fx-cur="${cur}" value="${state.fxRates[cur] || DEFAULT_FX[cur]}" class="fx-setting-input num-mono w-full rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-3 py-2 text-sm font-bold">
+          </div>
+        `).join('');
+        document.getElementById('fxModal').classList.remove('hidden');
+      }
+
+      // --- 反向計算機邏輯 ---
+      function calcGetDays() {
+        if (state.calcTermMode === 'days') return Math.max(1, parseInt(document.getElementById('calcDaysInput').value, 10) || 1);
+        const s = document.getElementById('calcStartDate').value;
+        const e = document.getElementById('calcEndDate').value;
+        return (s && e) ? Math.max(1, diffDays(s, e)) : 90;
+      }
+
+      function runReverseCalc() {
+        const days = calcGetDays();
+        const basis = state.calcBasis;
+        const interest = parseFloat(document.getElementById('calcInterestInput').value) || 0;
+
+        if (state.calcMode === 'rate') {
+          const principal = parseFloat(document.getElementById('calcPrincipalInput').value) || 0;
+          const rate = (principal > 0 && days > 0) ? (interest / principal) * (basis / days) * 100 : 0;
+          document.getElementById('calcResultLabel').textContent = '反推實際年利率';
+          document.getElementById('calcResultValue').textContent = `${rate.toFixed(3)}%`;
+          document.getElementById('calcSubTotal').textContent = `本利和：${fmtMoney(principal + interest)}`;
+          document.getElementById('calcSubDaily').textContent = `每日利息：+${fmtMoney(interest / days)}`;
+          document.getElementById('calcFormulaHint').textContent = `(${interest} ÷ ${principal}) × (${basis} ÷ ${days}) × 100%`;
+        } else {
+          const rate = parseFloat(document.getElementById('calcRateInput').value) || 0;
+          const principal = (rate > 0 && days > 0) ? interest / ((rate / 100) * (days / basis)) : 0;
+          document.getElementById('calcResultLabel').textContent = '所需存款本金';
+          document.getElementById('calcResultValue').textContent = fmtMoney(principal);
+          document.getElementById('calcSubTotal').textContent = `本利和：${fmtMoney(principal + interest)}`;
+          document.getElementById('calcSubDaily').textContent = `每日利息：+${fmtMoney(interest / days)}`;
+          document.getElementById('calcFormulaHint').textContent = `${interest} ÷ (${rate}% × ${days} ÷ ${basis})`;
+        }
+      }
+
+      // --- 匯出 CSV / JSON 與匯入 ---
+      function exportCsv() {
+        const headers = ['銀行名稱', '幣種', '計息基準(天)', '起息日', '到期日', '存款天數', '本金', '年利率(%)', '預計總利息', '到期本利和', '平均每日利息', '折合HKD匯率', '本金(HKD)', '狀態', '備註'];
+        const rows = state.records.map(r => {
+          const m = computeMetrics(r);
+          return [
+            r.bank, r.currency, r.basis, r.startDate, r.maturityDate, r.days,
+            r.principal, r.rate, r.interest, m.total.toFixed(2), m.dailyInterest.toFixed(2),
+            m.fx, m.principalHkd.toFixed(2), m.isMatured ? '已到期' : '進行中', r.note || ''
+          ].map(v => `"${String(v).replace(/"/g, '""')}"`).join(',');
+        });
+        const csv = '\uFEFF' + [headers.join(','), ...rows].join('\n');
+        const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url; a.download = `hk-td-report-${getTodayStr()}.csv`;
+        document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+        showToast('已匯出 CSV 報表（Excel 可直接開啟）');
+      }
+
+      function exportBackup() {
+        const payload = { app: '定存寶', version: 2, exportedAt: new Date().toISOString(), fxRates: state.fxRates, records: state.records };
+        const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url; a.download = `hk-td-backup-${getTodayStr()}.json`;
+        document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+        showToast('已匯出 JSON 備份檔');
+      }
+
+      function importBackup(file) {
+        const reader = new FileReader();
+        reader.onload = (e) => {
+          try {
+            const parsed = JSON.parse(e.target.result);
+            const incoming = Array.isArray(parsed) ? parsed : parsed.records;
+            if (!Array.isArray(incoming)) throw new Error('格式不符');
+            // 依據 ID 合併去重（匯入資料優先）
+            const map = new Map();
+            state.records.forEach(r => map.set(r.id, r));
+            incoming.forEach(r => {
+              if (r && r.bank && r.principal && r.maturityDate) {
+                map.set(r.id || `imp-${Date.now()}-${Math.random()}`, r);
+              }
+            });
+            state.records = Array.from(map.values());
+            saveRecords();
+            renderAll();
+            showToast(`成功匯入還原，現有 ${state.records.length} 筆紀錄`);
+          } catch (err) {
+            showToast('匯入失敗：請確認為有效的 JSON 備份檔');
+          }
+        };
+        reader.readAsText(file);
+      }
+
+      // --- 純 JS CSV 解析器（支援 UTF-8 BOM、引號欄位與逗號）---
+      function parseCSVText(text) {
+        const clean = text.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+        const rows = [];
+        let row = [];
+        let field = '';
+        let inQuotes = false;
+
+        for (let i = 0; i < clean.length; i++) {
+          const ch = clean[i];
+          const next = clean[i + 1];
+          if (inQuotes) {
+            if (ch === '"' && next === '"') {
+              field += '"';
+              i++;
+            } else if (ch === '"') {
+              inQuotes = false;
+            } else {
+              field += ch;
+            }
+          } else {
+            if (ch === '"') {
+              inQuotes = true;
+            } else if (ch === ',') {
+              row.push(field.trim());
+              field = '';
+            } else if (ch === '\n') {
+              row.push(field.trim());
+              if (row.some(cell => cell !== '')) rows.push(row);
+              row = [];
+              field = '';
+            } else {
+              field += ch;
+            }
+          }
+        }
+        row.push(field.trim());
+        if (row.some(cell => cell !== '')) rows.push(row);
+        return rows;
+      }
+
+      // --- 智慧欄位正規化與數值/日期轉換 ---
+      function normalizeHeader(h) {
+        return String(h || '')
+          .replace(/^\uFEFF/, '')
+          .replace(/\s+/g, '')
+          .toLowerCase();
+      }
+
+      function normalizeDateValue(val) {
+        if (val === null || val === undefined || val === '') return '';
+        if (typeof val === 'number' && val > 20000 && val < 80000) {
+          // Excel 日期序號轉換
+          const utcDays = Math.floor(val - 25569);
+          const d = new Date(utcDays * 86400 * 1000);
+          return formatDateStr(new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+        }
+        const s = String(val).trim().replace(/\//g, '-').replace(/\./g, '-');
+        const m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+        if (m) {
+          return `${m[1]}-${String(m[2]).padStart(2, '0')}-${String(m[3]).padStart(2, '0')}`;
+        }
+        const parsed = new Date(val);
+        if (!isNaN(parsed.getTime())) return formatDateStr(parsed);
+        return '';
+      }
+
+      function parseNumericValue(val) {
+        if (typeof val === 'number') return isFinite(val) ? val : NaN;
+        if (val === null || val === undefined || val === '') return NaN;
+        const cleaned = String(val).replace(/[,$\s%]/g, '');
+        return parseFloat(cleaned);
+      }
+
+      function mapSpreadsheetRows(rows) {
+        if (!Array.isArray(rows) || rows.length < 2) {
+          return { records: [], skipped: 0 };
+        }
+
+        const headers = rows[0].map(normalizeHeader);
+        const findCol = (aliases) => headers.findIndex(h => aliases.some(a => h === a || h.includes(a)));
+
+        const colBank = findCol(['銀行名稱', '銀行', 'bank']);
+        const colCurrency = findCol(['存款幣種', '幣種', '貨幣', 'currency', 'ccy']);
+        const colBasis = findCol(['計息基準', '基準', 'basis']);
+        const colStart = findCol(['起息日', 'startdate', 'start']);
+        const colMaturity = findCol(['到期日', 'maturitydate', 'maturity', 'enddate']);
+        const colDays = findCol(['存款天數', '天數', 'tenor', 'days']);
+        const colPrincipal = findCol(['本金', 'principal', 'amount']);
+        const colRate = findCol(['年利率(%)', '年利率', '利率', 'rate', 'apr']);
+        const colInterest = findCol(['預計總利息', '總利息', '利息', 'interest']);
+        const colFx = findCol(['折合hkd匯率', '匯率', 'exchangerate', 'fxrate', 'fx']);
+        const colNote = findCol(['備註', 'notes', 'note', 'remark']);
+
+        const records = [];
+        let skipped = 0;
+
+        for (let i = 1; i < rows.length; i++) {
+          const r = rows[i];
+          if (!Array.isArray(r) || r.every(c => c === '' || c === null || c === undefined)) {
+            continue;
+          }
+
+          const bank = colBank !== -1 ? String(r[colBank] || '').trim() : '';
+          const principal = colPrincipal !== -1 ? parseNumericValue(r[colPrincipal]) : NaN;
+          if (!bank || !isFinite(principal) || principal <= 0) {
+            skipped++;
+            continue;
+          }
+
+          const currency = (colCurrency !== -1 && r[colCurrency] ? String(r[colCurrency]).trim().toUpperCase() : 'HKD') || 'HKD';
+          const rawBasis = colBasis !== -1 ? parseNumericValue(r[colBasis]) : NaN;
+          const basis = rawBasis === 360 ? 360 : 365;
+
+          let startDate = colStart !== -1 ? normalizeDateValue(r[colStart]) : '';
+          let maturityDate = colMaturity !== -1 ? normalizeDateValue(r[colMaturity]) : '';
+          let days = colDays !== -1 ? parseInt(parseNumericValue(r[colDays]), 10) : NaN;
+
+          if (!startDate && maturityDate && isFinite(days) && days > 0) {
+            startDate = addDays(maturityDate, -days);
+          } else if (!startDate) {
+            startDate = getTodayStr();
+          }
+
+          if (!maturityDate && isFinite(days) && days > 0) {
+            maturityDate = addDays(startDate, days);
+          } else if (maturityDate && (!isFinite(days) || days <= 0)) {
+            days = Math.max(1, diffDays(startDate, maturityDate));
+          }
+
+          if (!maturityDate || !isFinite(days) || days <= 0) {
+            skipped++;
+            continue;
+          }
+
+          let rate = colRate !== -1 ? parseNumericValue(r[colRate]) : NaN;
+          let interest = colInterest !== -1 ? parseNumericValue(r[colInterest]) : NaN;
+
+          if (isFinite(rate) && !isFinite(interest)) {
+            interest = Number((principal * (rate / 100) * (days / basis)).toFixed(2));
+          } else if (!isFinite(rate) && isFinite(interest)) {
+            rate = Number(((interest / principal) * (basis / days) * 100).toFixed(3));
+          } else if (!isFinite(rate) && !isFinite(interest)) {
+            rate = 0;
+            interest = 0;
+          }
+
+          const fxRaw = colFx !== -1 ? parseNumericValue(r[colFx]) : NaN;
+          const note = colNote !== -1 ? String(r[colNote] || '').trim() : '';
+
+          const rec = {
+            id: `imp-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 6)}`,
+            bank,
+            currency,
+            basis,
+            startDate,
+            days,
+            maturityDate,
+            principal,
+            rate,
+            interest,
+            note
+          };
+          if (currency !== 'HKD' && isFinite(fxRaw) && fxRaw > 0) {
+            rec.fxRate = fxRaw;
+          }
+
+          records.push(rec);
+        }
+
+        return { records, skipped };
+      }
+
+      function handleSpreadsheetImport(file) {
+        const ext = (file.name.split('.').pop() || '').toLowerCase();
+        const isCSV = ext === 'csv';
+
+        const processRows = (rows) => {
+          const { records, skipped } = mapSpreadsheetRows(rows);
+          if (records.length === 0) {
+            showToast('未偵測到有效的定期存款欄位，請檢查標題名稱（如銀行、本金、到期日）');
+            return;
+          }
+          state.pendingImportRecords = records;
+          state.pendingImportSkipped = skipped;
+          const skipMsg = skipped > 0 ? `（略過 ${skipped} 列無效／空白資料）` : '';
+          document.getElementById('importChoiceSummary').textContent =
+            `已偵測到 ${records.length} 筆有效定期存款紀錄${skipMsg}，請選擇匯入方式：`;
+          document.getElementById('importChoiceModal').classList.remove('hidden');
+        };
+
+        if (isCSV) {
+          const reader = new FileReader();
+          reader.onload = (e) => {
+            try {
+              const text = String(e.target.result || '');
+              if (text.includes('\uFFFD')) {
+                showToast('偵測到可能為 Big5/ANSI 編碼，建議於 Excel 另存為 UTF-8 CSV');
+              }
+              processRows(parseCSVText(text));
+            } catch (err) {
+              showToast('CSV 解析失敗，請確認檔案格式正確');
+            }
+          };
+          reader.readAsText(file, 'UTF-8');
+        } else {
+          if (typeof XLSX === 'undefined') {
+            showToast('Excel 解析器尚未載入（可能處於離線狀態），請改用 .csv 格式匯入');
+            return;
+          }
+          const reader = new FileReader();
+          reader.onload = (e) => {
+            try {
+              const data = new Uint8Array(e.target.result);
+              const wb = XLSX.read(data, { type: 'array' });
+              const firstSheet = wb.SheetNames[0];
+              if (!firstSheet) throw new Error('無工作表');
+              const rows = XLSX.utils.sheet_to_json(wb.Sheets[firstSheet], { header: 1, defval: '' });
+              processRows(rows);
+            } catch (err) {
+              showToast('Excel 解析失敗，請確認為有效的 .xlsx / .xls 檔案');
+            }
+          };
+          reader.readAsArrayBuffer(file);
+        }
+      }
+
+      function applyPendingImport(mode) {
+        const incoming = state.pendingImportRecords || [];
+        if (incoming.length === 0) return;
+
+        if (mode === 'replace') {
+          state.records = incoming;
+        } else {
+          state.records = [...incoming, ...state.records];
+        }
+
+        state.pendingImportRecords = null;
+        state.pendingImportSkipped = 0;
+        document.getElementById('importChoiceModal').classList.add('hidden');
+        saveRecords();
+        renderAll();
+        showToast(`成功匯入 ${incoming.length} 筆定期存款紀錄`);
+      }
+
+      // --- 事件綁定 ---
+      function bindEvents() {
+        document.getElementById('themeToggleBtn').addEventListener('click', () => {
+          const next = document.documentElement.classList.contains('dark') ? 'light' : 'dark';
+          localStorage.setItem(THEME_KEY, next); applyTheme(next);
+        });
+
+        document.querySelectorAll('.nav-btn').forEach(btn => btn.addEventListener('click', () => switchPage(btn.dataset.nav)));
+        document.getElementById('upcomingAlertBtn').addEventListener('click', () => {
+          state.statusTab = 'active'; state.sortBy = 'maturity_asc';
+          document.getElementById('sortSelect').value = 'maturity_asc';
+          switchPage('records'); renderTabsAndList();
+        });
+
+        document.getElementById('currencyFilterSelect').addEventListener('change', (e) => {
+          state.currencyFilter = e.target.value;
+          renderDashboard();
+        });
+
+        document.getElementById('tabActive').addEventListener('click', () => { state.statusTab = 'active'; renderTabsAndList(); });
+        document.getElementById('tabMatured').addEventListener('click', () => { state.statusTab = 'matured'; renderTabsAndList(); });
+        document.getElementById('sortSelect').addEventListener('change', (e) => { state.sortBy = e.target.value; renderTabsAndList(); });
+
+        document.getElementById('fabAddBtn').addEventListener('click', () => openAddModal());
+        document.getElementById('closeModalBtn').addEventListener('click', closeModal);
+        document.getElementById('cancelModalBtn').addEventListener('click', closeModal);
+        document.getElementById('modalBackdrop').addEventListener('click', closeModal);
+
+        bankSelect.addEventListener('change', () => {
+          const isCustom = bankSelect.value === '__CUSTOM__';
+          customBankInput.classList.toggle('hidden', !isCustom);
+          if (isCustom) customBankInput.focus();
+        });
+        currencySelect.addEventListener('change', () => { fxRateInput.value = ''; updateFxInputVisibility(); recalcBidirectional(); });
+        document.querySelectorAll('.basis-btn').forEach(btn => btn.addEventListener('click', () => setBasis(btn.dataset.basis)));
+        document.getElementById('modeDaysBtn').addEventListener('click', () => setTermMode('days'));
+        document.getElementById('modeDateBtn').addEventListener('click', () => setTermMode('date'));
+        document.querySelectorAll('.quick-days-btn').forEach(btn => btn.addEventListener('click', () => { daysInput.value = btn.dataset.days; setTermMode('days'); }));
+
+        startDateInput.addEventListener('change', syncTermFields);
+        daysInput.addEventListener('input', syncTermFields);
+        maturityDateInput.addEventListener('change', syncTermFields);
+        principalInput.addEventListener('input', recalcBidirectional);
+        rateInput.addEventListener('input', () => { state.lastEditedField = 'rate'; recalcBidirectional(); });
+        interestInput.addEventListener('input', () => { state.lastEditedField = 'interest'; recalcBidirectional(); });
+
+        document.getElementById('depositForm').addEventListener('submit', (e) => {
+          e.preventDefault();
+          const bank = bankSelect.value === '__CUSTOM__' ? customBankInput.value.trim() : bankSelect.value;
+          if (!bank) return showToast('請輸入銀行名稱');
+          const principal = parseFloat(principalInput.value);
+          const days = parseInt(daysInput.value, 10);
+          if (!principal || principal <= 0 || !days || days <= 0 || !startDateInput.value || !maturityDateInput.value) {
+            return showToast('請確認本金、起息日與存款期填寫正確');
+          }
+          const editId = document.getElementById('editId').value;
+          const fxVal = currencySelect.value !== 'HKD' ? parseFloat(fxRateInput.value) : 1;
+          const newRec = {
+            id: editId || `td-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            bank,
+            currency: currencySelect.value,
+            basis: state.basis,
+            fxRate: (currencySelect.value !== 'HKD' && fxVal > 0) ? fxVal : undefined,
+            startDate: startDateInput.value,
+            days,
+            maturityDate: maturityDateInput.value,
+            principal,
+            rate: parseFloat(rateInput.value) || 0,
+            interest: parseFloat(interestInput.value) || 0,
+            note: noteInput.value.trim()
+          };
+          if (editId) {
+            const idx = state.records.findIndex(r => r.id === editId);
+            if (idx !== -1) state.records[idx] = newRec;
+            showToast('已更新定期存款紀錄');
+          } else {
+            state.records.unshift(newRec);
+            showToast('已新增定期存款紀錄');
+          }
+          saveRecords(); closeModal(); renderAll();
+        });
+
+        document.getElementById('deleteInModalBtn').addEventListener('click', () => {
+          const editId = document.getElementById('editId').value;
+          if (editId) { closeModal(); promptDelete(editId); }
+        });
+        document.getElementById('confirmCancelBtn').addEventListener('click', () => {
+          state.pendingDeleteId = null; document.getElementById('confirmModal').classList.add('hidden');
+        });
+        document.getElementById('confirmOkBtn').addEventListener('click', () => {
+          if (state.pendingDeleteId) {
+            state.records = state.records.filter(r => r.id !== state.pendingDeleteId);
+            saveRecords(); renderAll(); showToast('已刪除紀錄');
+          }
+          state.pendingDeleteId = null; document.getElementById('confirmModal').classList.add('hidden');
+        });
+
+        document.getElementById('openFxModalBtn').addEventListener('click', openFxModal);
+        document.getElementById('closeFxBtn').addEventListener('click', () => document.getElementById('fxModal').classList.add('hidden'));
+        document.getElementById('fxBackdrop').addEventListener('click', () => document.getElementById('fxModal').classList.add('hidden'));
+        document.getElementById('saveFxBtn').addEventListener('click', () => {
+          document.querySelectorAll('.fx-setting-input').forEach(inp => {
+            const v = parseFloat(inp.value);
+            if (v > 0) state.fxRates[inp.dataset.fxCur] = v;
+          });
+          saveFxRates(); document.getElementById('fxModal').classList.add('hidden');
+          renderAll(); showToast('已更新全域匯率設定');
+        });
+
+        // 反向計算機事件
+        document.getElementById('calcStartDate').value = getTodayStr();
+        document.getElementById('calcEndDate').value = addDays(getTodayStr(), 90);
+        document.getElementById('calcModeRateBtn').addEventListener('click', () => {
+          state.calcMode = 'rate';
+          document.getElementById('calcPrincipalWrap').classList.remove('hidden');
+          document.getElementById('calcRateWrap').classList.add('hidden');
+          document.getElementById('calcModeRateBtn').className = 'py-2.5 px-2 rounded-lg text-xs font-bold transition bg-white dark:bg-slate-900 text-teal-700 dark:text-teal-400 shadow-sm';
+          document.getElementById('calcModePrincipalBtn').className = 'py-2.5 px-2 rounded-lg text-xs font-bold transition text-slate-500 dark:text-slate-400';
+          runReverseCalc();
+        });
+        document.getElementById('calcModePrincipalBtn').addEventListener('click', () => {
+          state.calcMode = 'principal';
+          document.getElementById('calcPrincipalWrap').classList.add('hidden');
+          document.getElementById('calcRateWrap').classList.remove('hidden');
+          document.getElementById('calcModePrincipalBtn').className = 'py-2.5 px-2 rounded-lg text-xs font-bold transition bg-white dark:bg-slate-900 text-teal-700 dark:text-teal-400 shadow-sm';
+          document.getElementById('calcModeRateBtn').className = 'py-2.5 px-2 rounded-lg text-xs font-bold transition text-slate-500 dark:text-slate-400';
+          runReverseCalc();
+        });
+        document.querySelectorAll('.calc-basis-btn').forEach(btn => btn.addEventListener('click', () => {
+          state.calcBasis = Number(btn.dataset.calcBasis);
+          document.querySelectorAll('.calc-basis-btn').forEach(b => {
+            const m = Number(b.dataset.calcBasis) === state.calcBasis;
+            b.className = m
+              ? 'calc-basis-btn px-3 py-1.5 rounded-lg text-xs font-bold num-mono bg-white dark:bg-slate-900 text-teal-700 dark:text-teal-400 shadow-sm'
+              : 'calc-basis-btn px-3 py-1.5 rounded-lg text-xs font-bold num-mono text-slate-500 dark:text-slate-400';
+          });
+          runReverseCalc();
+        }));
+        document.getElementById('calcTermDaysBtn').addEventListener('click', () => {
+          state.calcTermMode = 'days';
+          document.getElementById('calcDaysGroup').classList.remove('hidden');
+          document.getElementById('calcDateGroup').classList.add('hidden');
+          document.getElementById('calcTermDaysBtn').className = 'px-2.5 py-1 rounded-md text-[11px] font-semibold bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs';
+          document.getElementById('calcTermDateBtn').className = 'px-2.5 py-1 rounded-md text-[11px] font-semibold text-slate-500 dark:text-slate-400';
+          runReverseCalc();
+        });
+        document.getElementById('calcTermDateBtn').addEventListener('click', () => {
+          state.calcTermMode = 'date';
+          document.getElementById('calcDaysGroup').classList.add('hidden');
+          document.getElementById('calcDateGroup').classList.remove('hidden');
+          document.getElementById('calcTermDateBtn').className = 'px-2.5 py-1 rounded-md text-[11px] font-semibold bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs';
+          document.getElementById('calcTermDaysBtn').className = 'px-2.5 py-1 rounded-md text-[11px] font-semibold text-slate-500 dark:text-slate-400';
+          runReverseCalc();
+        });
+        document.querySelectorAll('.calc-quick-days').forEach(btn => btn.addEventListener('click', () => {
+          document.getElementById('calcDaysInput').value = btn.dataset.calcDays;
+          runReverseCalc();
+        }));
+        ['calcDaysInput', 'calcStartDate', 'calcEndDate', 'calcPrincipalInput', 'calcRateInput', 'calcInterestInput'].forEach(id => {
+          document.getElementById(id).addEventListener('input', runReverseCalc);
+        });
+        document.getElementById('applyCalcToAddBtn').addEventListener('click', () => {
+          const days = calcGetDays();
+          const interest = parseFloat(document.getElementById('calcInterestInput').value) || 0;
+          const startDate = state.calcTermMode === 'date' ? document.getElementById('calcStartDate').value : getTodayStr();
+          let principal, rate;
+          if (state.calcMode === 'rate') {
+            principal = parseFloat(document.getElementById('calcPrincipalInput').value) || 0;
+            rate = principal > 0 ? ((interest / principal) * (state.calcBasis / days) * 100).toFixed(3) : 0;
+          } else {
+            rate = parseFloat(document.getElementById('calcRateInput').value) || 0;
+            principal = rate > 0 ? (interest / ((rate / 100) * (days / state.calcBasis))).toFixed(2) : 0;
+          }
+          openAddModal({ startDate, days, basis: state.calcBasis, principal, rate, interest });
+        });
+
+        document.getElementById('exportCsvBtn').addEventListener('click', exportCsv);
+        document.getElementById('exportBtn').addEventListener('click', exportBackup);
+        document.getElementById('importInput').addEventListener('change', (e) => {
+          const file = e.target.files[0];
+          if (file) {
+            importBackup(file);
+            e.target.value = '';
+          }
+        });
+
+        document.getElementById('importSpreadsheetInput').addEventListener('change', (e) => {
+          const file = e.target.files[0];
+          if (file) {
+            handleSpreadsheetImport(file);
+            e.target.value = '';
+          }
+        });
+
+        const closeImportChoice = () => {
+          state.pendingImportRecords = null;
+          state.pendingImportSkipped = 0;
+          document.getElementById('importChoiceModal').classList.add('hidden');
+        };
+        document.getElementById('importMergeBtn').addEventListener('click', () => applyPendingImport('merge'));
+        document.getElementById('importReplaceBtn').addEventListener('click', () => applyPendingImport('replace'));
+        document.getElementById('importChoiceCancelBtn').addEventListener('click', closeImportChoice);
+        document.getElementById('importChoiceBackdrop').addEventListener('click', closeImportChoice);
+      }
+
+      // 初始化
+      initTheme();
+      loadFxRates();
+      loadRecords();
+      bindEvents();
+      renderAll();
+      runReverseCalc();
+    })();
+  </script>
+</body>
+</html>
